@@ -13,7 +13,9 @@ COMMANDS = {
     "storage": "Check free space on both drives",
     "services": "Check Nextcloud, n8n and the coding bridge",
     "workflows": "List n8n workflows",
-    "projects": "Show configured Git projects",
+    "projects": "Show monitored GitHub projects",
+    "report": "Latest server and GitHub summary",
+    "alerts": "Current server and GitHub checks",
     "coding": "Ask DeepSeek via OpenCode Go and n8n",
     "claude": "Optional Claude coding question",
     "backup": "Request a backup with confirmation",
@@ -61,6 +63,14 @@ def describe(cmd):
         last = unit(job, "ExecMainExitTimestamp") or "No completed run this boot"
         result = unit(job, "Result") if unit(job) != "activating" else "running"
         return f"Acer • load {os.getloadavg()[0]:.2f} • {ram:.1f} GiB RAM available\nBackup {result}\n{last}"
+    if cmd in ("report", "projects", "alerts"):
+        try:
+            state = json.loads(Path("/var/lib/mambabot-reports/state.json").read_text())
+            if time.time() - state["updated"] > 900:
+                return "Reports are stale. Check the reporting timer."
+            return state[cmd]
+        except (OSError, ValueError, KeyError):
+            return "Reporting snapshot unavailable."
     data = json.loads(CATALOG.read_text())
     if time.time() - data["timestamp"] > 300:
         return "Server inventory is stale. Check the inventory timer."

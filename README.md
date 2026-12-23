@@ -42,3 +42,15 @@ Create a root-only file /etc/mambabot/claude with JSON fields `key` and `model` 
 Telegram transports messages and responses. Only /coding and /claude prompts go to the respective AI provider. Provider usage limits apply. Keep secrets out of prompts. The n8n workflow disables execution history for this route, but Telegram and the OpenCode runner may retain messages or sessions.
 
 The original release is preserved in [Git history](https://github.com/SKonteye/mambabot/tree/3c6e32ded4ca21b663731e3ebb74c9ecb78b2a76). Historical helper modules under legacy/v1 are inert text references. Do not run them as a bot. The old CLI approval bypass, unrestricted screenshots and file handlers are outside the v2 runtime.
+
+## Acer reports
+
+The optional reporting service uses the paired owner's Telegram credential and public GitHub metadata only. It runs independently of the interactive bot. No AI request or GitHub write is involved.
+
+- Daily at 07:00 Africa/Dakar, send server health, storage, backup unit results and GitHub status. Friday at 18:00, include projects pushed in the past seven days and a count of confirmed alerts since the prior weekly report.
+- Every five minutes, check local services, backup results, mounts, free space (below 10% or 15 GiB), and available RAM (below 512 MiB). Confirm outages and recoveries over two checks. Ollama is intentionally excluded. A stopped Acer or failed internet connection prevents immediate delivery.
+- Every 30 minutes, check public SKonteye projects listed in deploy/reports.py. Notify on changes in last push time or open counts. Multiple changes between samples can be combined or missed. This checks activity, not the contents of commits.
+- Use /report, /projects and /alerts for the latest snapshot. Reports older than 15 minutes are marked stale. Backup status reflects systemd results, not a restore test.
+- The first reporting run sends an initial summary. Failure to deliver leaves the notification pending for retry. After downtime only the current day's due reports are considered.
+
+On an already paired Acer with the inventory service, install deploy/reports.py alongside bot.py under /opt/mambabot-v2 and the two deploy/mambabot-reports.* units under /etc/systemd/system, all root-owned mode 0644. Reload systemd and enable --now mambabot-reports.timer. Restart mambabot after upgrading bot.py. To pause scheduled reports and alerts, run sudo systemctl disable --now mambabot-reports.timer. This preserves the snapshot and leaves interactive polling running.
