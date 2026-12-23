@@ -62,3 +62,9 @@ htmlcov/
 .mypy_cache/
 .dmypy.json
 dmypy.json
+
+# Local credentials
+.env.*
+!.env.example
+telegram.json
+*.secret

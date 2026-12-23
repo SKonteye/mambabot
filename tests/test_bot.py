@@ -1,146 +1,91 @@
-#!/usr/bin/env python3
-"""
-Test suite for the Telegram Claude Bot.
-Validates module imports and basic functionality.
-"""
-
+import json
 import sys
-import os
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
 
-# Add src directory to Python path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
-
-
-def test_imports():
-    """Test that all modules can be imported."""
-    print("Testing imports...")
-    try:
-        from telegram_claude_bot import config
-        from telegram_claude_bot import utils
-        from telegram_claude_bot import session
-        from telegram_claude_bot import claude_manager
-        from telegram_claude_bot import screenshot
-        from telegram_claude_bot import bot
-        from telegram_claude_bot.handlers import commands, messages, errors
-        print("✅ PASS: All modules imported successfully")
-        return True
-    except ImportError as e:
-        print(f"❌ FAIL: Import error - {e}")
-        return False
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from telegram_claude_bot import bot
 
 
-def test_config():
-    """Test configuration loading."""
-    print("\nTesting configuration...")
-    try:
-        from telegram_claude_bot.config import config, ERROR_MESSAGES, WELCOME_MESSAGE, HELP_MESSAGE
-
-        # Check that config has required attributes
-        assert hasattr(config, 'telegram_token'), "Config missing telegram_token"
-        assert hasattr(config, 'use_cli'), "Config missing use_cli"
-        assert hasattr(config, 'max_history_length'), "Config missing max_history_length"
-
-        # Check that messages are defined
-        assert WELCOME_MESSAGE, "WELCOME_MESSAGE is empty"
-        assert HELP_MESSAGE, "HELP_MESSAGE is empty"
-        assert ERROR_MESSAGES, "ERROR_MESSAGES is empty"
-
-        print("✅ PASS: Configuration loaded correctly")
-        return True
-    except Exception as e:
-        print(f"❌ FAIL: Configuration error - {e}")
-        return False
+def message(text, user=17, chat=17, kind="private"):
+    return {"message": {"text": text, "date": int(time.time()), "from": {"id": user, "is_bot": False},
+                        "chat": {"id": chat, "type": kind}}}
 
 
-def test_utils():
-    """Test utility functions."""
-    print("\nTesting utilities...")
-    try:
-        from telegram_claude_bot.utils import split_message, extract_image_paths
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.b = bot.Bot(dict(owner=17, name="ExampleBot", token="dummy", since=0), "header")
+        self.b.api = Mock(return_value={"message_id": 12})
 
-        # Test split_message
-        long_text = "a" * 5000
-        chunks = split_message(long_text, max_length=4000)
-        assert len(chunks) > 1, "split_message should split long text"
+    def callback(self, key, user=17, mid=12, action="yes:"):
+        m = message("prompt")["message"]
+        m["message_id"] = mid
+        return {"callback_query": {"message": m, "from": {"id": user, "is_bot": False},
+                                   "data": action+key, "id": "query"}}
 
-        short_text = "Hello"
-        chunks = split_message(short_text, max_length=4000)
-        assert len(chunks) == 1, "split_message should not split short text"
+    @patch.object(bot, "post")
+    def test_unauthorized(self, post):
+        for cmd in list(bot.COMMANDS)+["screenshot","start"]:
+            for args in [(22,22,"private"), (17,-1,"group"), (22,17,"private"), (17,18,"private")]:
+                self.b.handle(message("/"+cmd+" test", *args))
+        self.b.api.assert_not_called()
+        post.assert_not_called()
+        self.assertIsNone(self.b.pending)
 
-        # Test extract_image_paths
-        text = "Here is an image at /path/to/image.png"
-        paths = extract_image_paths(text)
-        assert len(paths) > 0, "extract_image_paths should find image paths"
+    @patch.object(bot, "request_backup", return_value="ok")
+    def test_approval(self, run):
+        self.b.handle(message("/backup"))
+        key = self.b.pending[0]
+        for cb in [self.callback(key, 88), self.callback("wrong"), self.callback(key, mid=22)]:
+            self.b.handle(cb)
+        run.assert_not_called()
+        self.b.handle(self.callback(key))
+        self.b.handle(self.callback(key))
+        run.assert_called_once()
 
-        print("✅ PASS: Utilities work correctly")
-        return True
-    except Exception as e:
-        print(f"❌ FAIL: Utilities error - {e}")
-        return False
+    @patch.object(bot, "request_backup")
+    def test_cancel_timeout(self, run):
+        self.b.handle(message("/backup"))
+        key = self.b.pending[0]
+        with patch.object(time,"monotonic",return_value=self.b.pending[2]+1):
+            self.b.handle(self.callback(key))
+        self.b.handle(self.callback(key,action="no:"))
+        self.b.handle(self.callback(key))
+        run.assert_not_called()
 
+    @patch.object(bot, "post")
+    def test_no_implicit_transfer(self, post):
+        for s in ["hello", "/screenshot", "/claude sample", "/coding@OtherBot sample", "/coding"]:
+            self.b.handle(message(s))
+        m=message("/coding secret")
+        m["message"]["forward_origin"]={"type":"user"}
+        self.b.handle(m)
+        m=message("/coding old")
+        m["message"]["date"]=1
+        self.b.handle(m)
+        post.assert_not_called()
 
-def test_session_manager():
-    """Test session manager."""
-    print("\nTesting session manager...")
-    try:
-        from telegram_claude_bot.session import get_session_manager
+    @patch.object(bot,"post",return_value={"answer":"sample"})
+    def test_default(self, post):
+        self.b.handle(message("/coding@ExampleBot Explain print()"))
+        post.assert_called_once_with("http://127.0.0.1:15678/webhook/mambabot-coding-v2",
+                                     {"task":"Explain print()"}, {"X-Mamba-Key":"header"},215)
+        self.assertEqual(self.b.api.call_args.kwargs["text"],"sample")
 
-        session_manager = get_session_manager()
+    @patch.object(bot,"post",return_value={"content":[{"type":"text","text":"ok"}]})
+    def test_optional_claude(self, post):
+        self.b.claude = {"key":"fake","model":"sample"}
+        self.b.handle(message("/claude sample"))
+        self.assertEqual(post.call_args.args[0],"https://api.anthropic.com/v1/messages")
+        self.assertNotIn("tools",post.call_args.args[1])
 
-        # Test get_history
-        history = session_manager.get_history(12345)
-        assert isinstance(history, list), "get_history should return a list"
-
-        # Test add_message
-        session_manager.add_message(12345, "user", "Hello")
-        history = session_manager.get_history(12345)
-        assert len(history) == 1, "add_message should add to history"
-        assert history[0]["role"] == "user", "Message role should be 'user'"
-        assert history[0]["content"] == "Hello", "Message content should match"
-
-        # Test clear_history
-        session_manager.clear_history(12345)
-        history = session_manager.get_history(12345)
-        assert len(history) == 0, "clear_history should clear all messages"
-
-        print("✅ PASS: Session manager works correctly")
-        return True
-    except Exception as e:
-        print(f"❌ FAIL: Session manager error - {e}")
-        return False
-
-
-def main():
-    """Run all tests."""
-    print("=" * 60)
-    print("Telegram Claude Bot - Test Suite")
-    print("=" * 60)
-
-    results = []
-
-    results.append(("Imports", test_imports()))
-    results.append(("Configuration", test_config()))
-    results.append(("Utilities", test_utils()))
-    results.append(("Session Manager", test_session_manager()))
-
-    print("\n" + "=" * 60)
-    print("Test Results Summary")
-    print("=" * 60)
-
-    for test_name, passed in results:
-        status = "✅ PASS" if passed else "❌ FAIL"
-        print(f"{test_name:.<40} {status}")
-
-    all_passed = all(result[1] for result in results)
-
-    print("=" * 60)
-    if all_passed:
-        print("🎉 All tests passed! Bot is ready to run.")
-        return 0
-    else:
-        print("❌ Some tests failed. Please fix the issues before running.")
-        return 1
+    def test_private_chat_only(self):
+        self.b.handle(message("/start"))
+        self.assertEqual(self.b.api.call_args.kwargs["chat_id"],17)
+        self.assertIn("/coding", self.b.api.call_args.kwargs["text"])
 
 
-if __name__ == '__main__':
-    sys.exit(main())
+if __name__=="__main__":
+    unittest.main()

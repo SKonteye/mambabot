@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the fixed Acer backup job on an approved request
+[Path]
+PathModified=/var/lib/mambabot/request
+Unit=sidy-backup.service
+TriggerLimitIntervalSec=120
+TriggerLimitBurst=2
+[Install]
+WantedBy=multi-user.target

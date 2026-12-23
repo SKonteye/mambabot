@@ -1,0 +1,17 @@
+[Unit]
+Description=Refresh MambaBot status snapshot
+After=docker.service
+
+[Service]
+Type=oneshot
+Group=mambabot
+UMask=0027
+RuntimeDirectory=mambabot-info
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 -I -B /opt/mambabot-v2/inventory.py
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX

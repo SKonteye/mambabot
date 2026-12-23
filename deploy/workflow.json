@@ -1,0 +1,72 @@
+[
+  {
+    "name": "MambaBot • Coding via OpenCode Go",
+    "id": "MambaBotCoding02",
+    "active": false,
+    "settings": {
+      "executionOrder": "v1",
+      "saveDataSuccessExecution": "none",
+      "saveDataErrorExecution": "none",
+      "saveManualExecutions": false
+    },
+    "nodes": [
+      {
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "mambabot-coding-v2",
+          "authentication": "headerAuth",
+          "responseMode": "lastNode",
+          "options": {}
+        },
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "position": [
+          0,
+          0
+        ],
+        "id": "65ec72dd-236b-4511-a5c1-b6ccfb68b955",
+        "webhookId": "93763da9-51a5-4012-aa05-22a8894aca08",
+        "name": "Owner bot",
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "MambaBotHeader02",
+            "name": "MambaBot private header"
+          }
+        }
+      },
+      {
+        "id": "c4974192-d01e-47f0-88a7-b9123f224bce",
+        "name": "DeepSeek via OpenCode Go",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          520,
+          0
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "http://sidy-go:8090/review",
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({task: $json.body.task}) }}",
+          "options": {
+            "timeout": 200000
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Owner bot": {
+        "main": [
+          [
+            {
+              "node": "DeepSeek via OpenCode Go",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    }
+  }
+]
